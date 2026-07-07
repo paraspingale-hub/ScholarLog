@@ -1,62 +1,51 @@
+import java.io.*;
+import java.sql.*;
+import java.time.LocalDate; // Added for SQL connectivity
 import java.util.*;
 
-import javax.xml.crypto.Data;
-
-import java.time.LocalDate;
-import java.time.LocalDateTime;
-import java.io.*;
-
-// DONE
-class StudyLog
-{
+// StudyLog class remains unchanged
+class StudyLog {
     private LocalDate Date;
     private String Subject;
     private double Duration;
     private String Description;
 
-    public StudyLog(LocalDate a, String b, double c, String d)
-    {
+    public StudyLog(LocalDate a, String b, double c, String d) {
         this.Date = a;
         this.Subject = b;
         this.Duration = c;
         this.Description = d;
     }
 
-    public LocalDate getDate()
-    {
-        return this.Date;
-    }
-
-    public String getSubject()
-    {
-        return this.Subject;
-    }
-
-    public double getDuration()
-    {
-        return this.Duration;
-    }
-
-    public String getDescription()
-    {
-        return this.Description;
-    }
+    public LocalDate getDate() { return this.Date; }
+    public String getSubject() { return this.Subject; }
+    public double getDuration() { return this.Duration; }
+    public String getDescription() { return this.Description; }
     
     @Override
-    public String toString()
-    {
-        return Date+ " | "+Subject+" | "+Duration+" | "+Description;                        // all datatypes converted into string 
+    public String toString() {
+        return Date + " | " + Subject + " | " + Duration + " | " + Description;
     }
 }
 
+class StudyTracker {
+    // Database credentials
+    private static final String DB_URL = "jdbc:mysql://localhost:3306/StudyTrackerDB";
+    private static final String USER = "root";      
+    private static final String PASS = "password";  
 
+    // Method to get an active database connection
+    private Connection getConnection() throws SQLException {
+        try {
+        // Explicitly load the MySQL driver class
+        Class.forName("com.mysql.cj.jdbc.Driver");
+    } catch (ClassNotFoundException e) {
+        System.out.println("MySQL Driver not found in classpath: " + e.getMessage());
+    }
+        return DriverManager.getConnection(DB_URL, USER, PASS);
+    }
 
-class StudyTracker
-{
-    private  ArrayList <StudyLog>Database = new ArrayList<StudyLog>();                        // an arraylist named as database is created with Studylog instance (object of the class)
-
-    public void InsertLog()
-    {
+    public void InsertLog() {
         Scanner sobj = new Scanner(System.in);
 
         System.out.println("-------------------------------------------");
@@ -65,148 +54,100 @@ class StudyTracker
 
         LocalDate Dateobj = LocalDate.now();
         
-        System.out.println("Please enter the name of subject ");
+        System.out.println("Please enter the name of subject: ");
         String sub = sobj.nextLine();
 
-        System.out.println("Enter the time period of your study in hours");
+        System.out.println("Enter the time period of your study in hours: ");
         double dur = sobj.nextDouble();
         sobj.nextLine();
 
-        System.out.println("Please provide the description of your study");
-        String desc= sobj.nextLine();
+        System.out.println("Please provide the description of your study: ");
+        String desc = sobj.nextLine();
 
-        StudyLog studyobj = new StudyLog(Dateobj, sub, dur, desc);
+        // SQL Insert Query using PreparedStatement to prevent SQL injection
+        String sql = "INSERT INTO StudyLogs (log_date, subject, duration, description) VALUES (?, ?, ?, ?)";
 
-        Database.add(studyobj);                                                                             // saved all data into arraylist
-
-        System.out.println("Study log gets stored succesfully");
+        try (Connection conn = getConnection();
+             PreparedStatement pstmt = conn.prepareStatement(sql)) {
+            
+            pstmt.setDate(1, java.sql.Date.valueOf(Dateobj)); // Convert java.time.LocalDate to java.sql.Date
+            pstmt.setString(2, sub);
+            pstmt.setDouble(3, dur);
+            pstmt.setString(4, desc);
+            
+            pstmt.executeUpdate();
+            System.out.println("Study log stored successfully in the Database!");
+            
+        } catch (SQLException e) {
+            System.out.println("Database error occurred while inserting: " + e.getMessage());
+        }
         System.out.println("-------------------------------------------");
     }
 
-    public void DisplayLog()
-    {
+    public void DisplayLog() {
         System.out.println("-------------------------------------------");
-
-        if(Database.isEmpty())
-        {
-            System.out.println("----------- Nothing to display ------------");
-            System.out.println("-------------------------------------------");
-            return;
-        }
-
         System.out.println("-- Log report of Marvellous Study Tracker -");
         System.out.println("-------------------------------------------");
 
-        for(StudyLog s : Database)
-        {
-            System.out.println(s);
-        }
+        String sql = "SELECT * FROM StudyLogs";
 
+        try (Connection conn = getConnection();
+             Statement stmt = conn.createStatement();
+             ResultSet rs = stmt.executeQuery(sql)) {
+            
+            boolean hasData = false;
+            
+            while (rs.next()) {
+                hasData = true;
+                LocalDate date = rs.getDate("log_date").toLocalDate();
+                String subject = rs.getString("subject");
+                double duration = rs.getDouble("duration");
+                String description = rs.getString("description");
+                
+                StudyLog log = new StudyLog(date, subject, duration, description);
+                System.out.println(log);
+            }
+            
+            if (!hasData) {
+                System.out.println("----------- Nothing to display ------------");
+            }
+            
+        } catch (SQLException e) {
+            System.out.println("Database error occurred while fetching logs: " + e.getMessage());
+        }
         System.out.println("-------------------------------------------");
     }
 
-    public void ExportCSV()
-    {
-        if(Database.isEmpty())
-        {
-            System.out.println("-------------------------------------------");
-            System.out.println("------------ Nothing to export ------------");
-            System.out.println("-------------------------------------------");
-            return;
-        }
-        
-        String Filename = "StudyTracker.csv";
+    // You can also update ExportCSV to pull directly from the database!
+    public void ExportCSV() {
+        String Filename = "StudyTracker_FromDB.csv";
+        String sql = "SELECT * FROM StudyLogs";
 
-        try(FileWriter fwobj = new FileWriter(Filename))
-        {
+        try (Connection conn = getConnection();
+             Statement stmt = conn.createStatement();
+             ResultSet rs = stmt.executeQuery(sql);
+             FileWriter fwobj = new FileWriter(Filename)) {
+            
             fwobj.write("Date,Subject,Duration,Description\n");
-
-            for(StudyLog s : Database)
-            {
-                fwobj.write(s.getDate()+","+
-                            s.getSubject().replace(",", " ")+","+
-                            s.getDuration()+","+
-                            s.getDescription().replace(",", " ")+"\n");
-            }
-
-            System.out.println("Data gets exported in CSV : "+Filename);
-        }
-        catch(Exception eobj)
-        {
-            System.out.println("Exception occured in CSV handling");
-        }
-    }
-    public void addToExisting(String address)
-    {
-        // 1. Check whether it is a .csv file
-        if (address == null || !address.toLowerCase().endsWith(".csv")) 
-        {
-            System.out.println("Error: The provided file is not a valid CSV file.");
-            return;
-        }
-
-        File file = new File(address);
-        
-        // Check if file actually exists before reading it
-        if (!file.exists()) 
-        {
-            System.out.println("Error: The file does not exist at the given path.");
-            return;
-        }
-
-        // 2. Check whether the columns match: "Date,Subject,Duration,Description"
-        try (BufferedReader br = new BufferedReader(new FileReader(file))) 
-        {
-            String firstLine = br.readLine(); // Reads the header row
             
-            String expectedHeader = "Date,Subject,Duration,Description";
+            while (rs.next()) {
+                fwobj.write(rs.getDate("log_date") + "," +
+                            rs.getString("subject").replace(",", " ") + "," +
+                            rs.getDouble("duration") + "," +
+                            rs.getString("description").replace(",", " ") + "\n");
+            }
             
-            if (firstLine == null || !firstLine.trim().equalsIgnoreCase(expectedHeader)) 
-            {
-                System.out.println("Error: The file structure does not match our template.");
-                System.out.println("Expected header: " + expectedHeader);
-                return;
-            }
-        } 
-        catch (IOException eobj) 
-        {
-            System.out.println("An error occurred while reading the file headers.");
-            return;
-        }
-
-        InsertLog();
-
-        // 3. File is valid! Now append the current memory data into it
-        if (Database.isEmpty()) 
-        {
-            System.out.println("Nothing to append. Your current local log is empty.");
-            return;
-        }
-
-        // Notice the 'true' parameter - this enables APPEND mode!
-        try (FileWriter fwobj = new FileWriter(address, true)) 
-        {
-            for (StudyLog s : Database) 
-            {
-                fwobj.write(s.getDate() + "," +
-                            s.getSubject().replace(",", " ") + "," +
-                            s.getDuration() + "," +
-                            s.getDescription().replace(",", " ") + "\n");
-            }
-            System.out.println("Data successfully appended to the existing database at: " + address);
-        } 
-        catch (IOException eobj) 
-        {
-            System.out.println("Exception occurred while appending data to the CSV file.");
+            System.out.println("Database successfully exported to CSV : " + Filename);
+            
+        } catch (Exception e) {
+            System.out.println("Exception occurred in DB/CSV handling: " + e.getMessage());
         }
     }
 }
-    
 
-class main
-{
-    public static void main(String A[])
-    {
+// Main class remains mostly the same
+class Main {
+    public static void main(String A[]) {
         Scanner sobj = new Scanner(System.in);
         StudyTracker stobj = new StudyTracker();
 
@@ -215,57 +156,25 @@ class main
         System.out.println("-------------------------------------------");
 
         int iChoice = 0;
-        
 
-        do
-        {
+        do {
             System.out.println("Please select appropriate option");
             System.out.println("1 : Insert new study log");
             System.out.println("2 : View all study log");
-            System.out.println("3 : Export study log to CSV file");
-            System.out.println("4 : Export to exixsting database");
-            System.out.println("5 : Exit the application");
-
+            System.out.println("3 : Export Database to CSV");
+            System.out.println("4 : Exit the application"); // Simplified for DB focus
             
             iChoice = sobj.nextInt();
 
-            switch(iChoice)
-            {
-                // Insert new study log
-                case 1 : 
-                    stobj.InsertLog();
-                    break;
-
-                // View all study log
-                case 2:
-                    stobj.DisplayLog();
-                    break;
-
-                // Export study log to CSV file
-                case 3 : 
-                    stobj.ExportCSV();
-                    break;
-                case 4 :
-                    sobj.nextLine();                            //when we put our opiton and pree enter it takes the enter as an input while taking the address and as the enter is already presentin the buffer then at the timeof taking the adress as aninput the buffer gives the existing enter as the input and fails to take the afress as an input 
-                    String address = null;
-                    System.out.println("Enter the Address of the existing database");
-                    address = sobj.nextLine().trim();
-                    stobj.addToExisting(address);
-                    break;
-
-                // Exit the application
-                case 5:
-                    System.out.println("-------------------------------------------");
+            switch(iChoice) {
+                case 1 : stobj.InsertLog(); break;
+                case 2 : stobj.DisplayLog(); break;
+                case 3 : stobj.ExportCSV(); break;
+                case 4 : 
                     System.out.println("Thank you for using Marvellous Study Tracker");
-                    System.out.println("-------------------------------------------");
                     break;
-
-                default:
-                    System.out.println("Please enter valid option");
-                    break;
+                default: System.out.println("Please enter valid option"); break;
             }   
-            
-        }while(iChoice != 5);   // End of do while
-        
-    }  // End of main
-}  
+        } while(iChoice != 4);   
+    }  
+}
